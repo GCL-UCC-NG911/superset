@@ -27,11 +27,12 @@ from flask_appbuilder.models.sqla.interface import SQLAInterface
 from flask_babel import ngettext
 from marshmallow import ValidationError
 
-from superset import is_feature_enabled
+from superset import is_feature_enabled, security_manager
 from superset.charts.filters import ChartFilter
 from superset.constants import MODEL_API_RW_METHOD_PERMISSION_MAP, RouteMethod
 from superset.dashboards.filters import DashboardAccessFilter
 from superset.databases.filters import DatabaseFilter
+from superset.exceptions import SupersetSecurityException
 from superset.extensions import event_logger
 from superset.reports.commands.bulk_delete import BulkDeleteReportScheduleCommand
 from superset.reports.commands.create import CreateReportScheduleCommand
@@ -564,6 +565,12 @@ class ReportScheduleRestApi(BaseSupersetModelRestApi):
             report_schedule = self.datamodel.get(pk)
             if not report_schedule:
                 raise ReportScheduleNotFoundError()
+            # The UI offers "Trigger now" only to the owners and to the admins. Enforce it here, as
+            # the update and delete commands do, so it cannot be bypassed with a direct request.
+            try:
+                security_manager.raise_for_ownership(report_schedule)
+            except SupersetSecurityException:
+                return self.response_403()
             if report_schedule.last_state == ReportState.WORKING:
                 raise ReportScheduleAlreadyRunningError()
             scheduled_dttm = datetime.now(timezone.utc)
